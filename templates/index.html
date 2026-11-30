@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
-    <title>Cadastro e Login</title>
+    <title>Tela 1 - Cadastro e Login</title>
     <style>
         body {
             font-family: Arial, sans-serif;
@@ -15,7 +15,7 @@
             align-items: center;
         }
         .topo {
-            width: 800px;
+            width: 850px;
             display: flex;
             justify-content: space-between;
             align-items: center;
@@ -30,7 +30,7 @@
             font-weight: bold;
         }
         .caixas {
-            width: 800px;
+            width: 850px;
             display: flex;
             gap: 20px;
         }
@@ -65,7 +65,7 @@
         }
         .btn-login { background: #2563eb; }
         .msg {
-            width: 800px;
+            width: 850px;
             padding: 14px;
             border-radius: 6px;
             margin-bottom: 20px;
@@ -74,13 +74,36 @@
         }
         .msg.sucesso { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
         .msg.erro { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+        .wordlist-box {
+            width: 850px;
+            margin-top: 20px;
+            background: white;
+            padding: 18px 24px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+            box-sizing: border-box;
+        }
+        .tags {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 10px;
+        }
+        .tag {
+            background: #f1f5f9;
+            border: 1px solid #cbd5e1;
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-family: Consolas, monospace;
+            font-size: 13px;
+        }
     </style>
 </head>
 <body>
 
     <div class="topo">
-        <h1>Tela de Cadastro e Login</h1>
-        <a href="/banco" class="btn-banco">Ir para Tela 2: Banco de Dados &rarr;</a>
+        <h1>1️⃣ Tela de Cadastro e Login</h1>
+        <a href="/banco" class="btn-banco">Ir para Tela 2: Ver Banco de Dados &rarr;</a>
     </div>
 
     {% with messages = get_flashed_messages(with_categories=true) %}
@@ -98,12 +121,12 @@
                 <input type="text" name="username" placeholder="Ex: bruno" required>
 
                 <label>Senha:</label>
-                <input type="password" name="password" placeholder="Ex: 123456" required>
+                <input type="password" name="password" placeholder="Ex: 123456 ou senha fora da lista" required>
 
                 <label>Como salvar a senha no Banco?</label>
                 <select name="algoritmo">
-                    <option value="MD5">ANTES: MD5 </option>
-                    <option value="Argon2">DEPOIS: Argon2 </option>
+                    <option value="MD5">❌ ANTES: MD5 (Vulnerável - Sem Salt)</option>
+                    <option value="Argon2">✅ DEPOIS: Argon2 (Corrigido - Seguro)</option>
                 </select>
 
                 <button type="submit">Salvar no Banco</button>
@@ -122,6 +145,18 @@
 
                 <button type="submit" class="btn-login">Fazer Login</button>
             </form>
+        </div>
+    </div>
+
+    <div class="wordlist-box">
+        <strong>📄 Palavras que estão dentro do arquivo <code>wordlist.txt</code> do atacante ({{ wordlist|length }} senhas comuns):</strong>
+        <p style="margin: 6px 0; font-size: 13px; color: #555;">
+            Se você cadastrar uma dessas senhas em <strong>MD5</strong>, o ataque vai encontrá-la! Se cadastrar uma senha inventada que não está aqui, o ataque vai testar todas essas {{ wordlist|length }} palavras em 0.05 ms e avisar que não está nessa lista.
+        </p>
+        <div class="tags">
+            {% for w in wordlist %}
+                <span class="tag">{{ w }}</span>
+            {% endfor %}
         </div>
     </div>
 

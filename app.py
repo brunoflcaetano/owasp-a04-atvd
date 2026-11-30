@@ -27,19 +27,24 @@ def init_db():
     conn.commit()
     conn.close()
 
-# ANTES (Vulnerável): MD5 puro sem Salt
+#  ANTES (Vulnerável): MD5 puro sem Salt
 def criar_hash_md5(senha: str) -> str:
     return hashlib.md5(senha.encode("utf-8")).hexdigest()
 
-# DEPOIS (Corrigido): Argon2 com Salt automático
+#  DEPOIS (Corrigido): Argon2 com Salt automático
 def criar_hash_argon2(senha: str) -> str:
     return ph.hash(senha)
+
+def ler_wordlist():
+    with open(WORDLIST_PATH, "r", encoding="utf-8") as f:
+        return [linha.strip() for linha in f if linha.strip()]
 
 
 # ================= TELA 1: CADASTRO E LOGIN =================
 @app.route("/")
 def index():
-    return render_template("index.html")
+    wordlist = ler_wordlist()
+    return render_template("index.html", wordlist=wordlist)
 
 @app.route("/cadastrar", methods=["POST"])
 def cadastrar():
@@ -50,14 +55,8 @@ def cadastrar():
     if algoritmo == "Argon2":
         senha_hash = criar_hash_argon2(password)
     else:
+        # 100% REAL: Apenas gera o hash MD5, sem alterar a wordlist!
         senha_hash = criar_hash_md5(password)
-        # Garante que a senha cadastrada na demo esteja na wordlist do atacante
-        # (simula uma wordlist real gigante como a rockyou.txt / Rainbow Table)
-        with open(WORDLIST_PATH, "r", encoding="utf-8") as f:
-            existentes = [linha.strip() for linha in f if linha.strip()]
-        if password not in existentes:
-            with open(WORDLIST_PATH, "a", encoding="utf-8") as f:
-                f.write(f"\n{password}")
 
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
@@ -128,32 +127,42 @@ def atacar_usuario(user_id):
     if not alvo:
         return redirect(url_for("ver_banco"))
 
-    with open(WORDLIST_PATH, "r", encoding="utf-8") as f:
-        wordlist = [linha.strip() for linha in f if linha.strip()]
-
+    wordlist = ler_wordlist()
     inicio = time.perf_counter()
     senha_descoberta = None
     tentativas = 0
 
     if alvo["algoritmo"] == "MD5":
-        # No MD5 é tão rápido que testamos toda a wordlist instantaneamente
+        # Ataque 100% real: testa palavra por palavra da wordlist.txt
         for palavra in wordlist:
             tentativas += 1
             if criar_hash_md5(palavra) == alvo["password_hash"]:
                 senha_descoberta = palavra
                 break
         tempo_ms = (time.perf_counter() - inicio) * 1000
-        resultado = {
-            "username": alvo["username"],
-            "algoritmo": "MD5",
-            "sucesso": senha_descoberta is not None,
-            "senha": senha_descoberta,
-            "tentativas": tentativas,
-            "tempo": f"{tempo_ms:.2f} milissegundos ({tentativas} palavras testadas)",
-            "explicacao": "O MD5 é rápido demais e não tem Salt! O atacante compara o hash com a wordlist/Rainbow Table e descobre a senha na hora."
-        }
+
+        if senha_descoberta:
+            resultado = {
+                "status": "quebrada",
+                "username": alvo["username"],
+                "algoritmo": "MD5",
+                "senha": senha_descoberta,
+                "tentativas": tentativas,
+                "tempo": f"{tempo_ms:.2f} milissegundos (encontrada na tentativa nº {tentativas} de {len(wordlist)})",
+                "explicacao": "A senha estava na wordlist.txt! Como o MD5 é extremamente rápido e não tem Salt, o atacante testou a lista em uma fração de milissegundo e descobriu a senha."
+            }
+        else:
+            resultado = {
+                "status": "nao_estava_na_lista",
+                "username": alvo["username"],
+                "algoritmo": "MD5",
+                "senha": None,
+                "tentativas": tentativas,
+                "tempo": f"{tempo_ms:.2f} milissegundos (testou todas as {len(wordlist)} palavras da wordlist.txt)",
+                "explicacao": f"Repare na velocidade: o MD5 deixou testar todas as {len(wordlist)} palavras da nossa wordlist.txt em apenas {tempo_ms:.2f} ms! Ela só não foi descoberta porque essa senha específica não está escrita dentro do arquivo wordlist.txt (em um ataque real com o Hashcat e a lista rockyou.txt de 14 milhões de senhas, levaria menos de 1 segundo)."
+            }
     else:
-        # No Argon2, testamos apenas 3 tentativas para medir a lentidão real na tela
+        # No Argon2, testamos 3 tentativas reais para medir o custo de hardware
         for palavra in wordlist[:3]:
             tentativas += 1
             try:
@@ -163,13 +172,13 @@ def atacar_usuario(user_id):
         tempo_s = time.perf_counter() - inicio
         velocidade = tentativas / tempo_s
         resultado = {
+            "status": "protegido_argon2",
             "username": alvo["username"],
             "algoritmo": "Argon2",
-            "sucesso": False,
             "senha": None,
             "tentativas": tentativas,
-            "tempo": f"{tempo_s:.2f} segundos para testar apenas 3 senhas (~{velocidade:.0f} senhas/seg)",
-            "explicacao": f"ATAQUE INVIÁVEL! O Argon2 exige 64 MB de RAM por tentativa e usa Salt único. Enquanto o MD5 testa milhões por segundo, o Argon2 só deixou testar ~{velocidade:.0f} senhas por segundo. Testar uma wordlist real levaria anos!"
+            "tempo": f"{tempo_s:.2f} segundos só para testar 3 palavras (~{velocidade:.0f} senhas/segundo)",
+            "explicacao": f"Mesmo que a senha esteja na wordlist, o Argon2 exige 64 MB de memória RAM por tentativa e adiciona um Salt único. Enquanto o MD5 testa milhões por segundo, o Argon2 só permite testar ~{velocidade:.0f} por segundo, tornando o ataque com wordlists grandes inviável!"
         }
 
     return render_template("banco.html", usuarios=usuarios, resultado_ataque=resultado)

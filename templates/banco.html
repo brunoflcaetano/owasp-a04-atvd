@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
-    <title>Tela 2 - Banco de Dados e Ataque</title>
+    <title>Banco de Dados e Ataque</title>
     <style>
         body {
             font-family: Arial, sans-serif;
@@ -94,6 +94,11 @@
             border: 2px solid #dc2626;
             color: #7f1d1d;
         }
+        .aviso-md5 {
+            background: #fef9c3;
+            border: 2px solid #ca8a04;
+            color: #713f12;
+        }
         .protegido {
             background: #dcfce7;
             border: 2px solid #16a34a;
@@ -104,7 +109,7 @@
 <body>
 
     <div class="topo">
-        <h1>Banco de Dados</h1>
+        <h1>Banco de Dados (Como as senhas foram salvas)</h1>
         <div style="display: flex; gap: 10px;">
             <a href="/" class="btn-voltar">&larr; Voltar para Cadastro</a>
             <form action="/limpar" method="POST" style="margin:0;">
@@ -114,23 +119,29 @@
     </div>
 
     {% if resultado_ataque %}
-        {% if resultado_ataque.algoritmo == 'MD5' %}
+        {% if resultado_ataque.status == 'quebrada' %}
             <div class="resultado-box quebrado">
-                <h2 style="margin-top:0;">SENHA MD5 QUEBRADA! (Usuário: {{ resultado_ataque.username }})</h2>
+                <h2 style="margin-top:0;">SENHA MD5 QUEBRADA COM SUCESSO! (Usuário: {{ resultado_ataque.username }})</h2>
                 <p style="font-size: 18px; margin: 8px 0;">
-                     <strong>Senha descoberta:</strong>
+                    <strong>Senha descoberta na Wordlist:</strong>
                     <span style="background: #dc2626; color: white; padding: 4px 10px; border-radius: 4px;">
-                        {{ resultado_ataque.senha or 'Não estava na wordlist.txt (cadastre novamente para simular na wordlist)' }}
+                        {{ resultado_ataque.senha }}
                     </span>
                 </p>
-                <p style="margin: 6px 0;"><strong>Tempo gasto no ataque:</strong> {{ resultado_ataque.tempo }}</p>
-                <p style="margin: 6px 0 0 0;"><strong>Por que quebrou:</strong> {{ resultado_ataque.explicacao }}</p>
+                <p style="margin: 6px 0;"> <strong>Tempo gasto no ataque:</strong> {{ resultado_ataque.tempo }}</p>
+                <p style="margin: 6px 0 0 0;"><strong>Explicação:</strong> {{ resultado_ataque.explicacao }}</p>
+            </div>
+        {% elif resultado_ataque.status == 'nao_estava_na_lista' %}
+            <div class="resultado-box aviso-md5">
+                <h2 style="margin-top:0;">MD5 TESTADO EM MILISSEGUNDOS, MAS A SENHA NÃO ESTÁ NA WORDLIST.TXT (Usuário: {{ resultado_ataque.username }})</h2>
+                <p style="margin: 6px 0;">⏱️ <strong>Velocidade do ataque MD5:</strong> {{ resultado_ataque.tempo }}</p>
+                <p style="margin: 6px 0 0 0;"> <strong>Explicação:</strong> {{ resultado_ataque.explicacao }}</p>
             </div>
         {% else %}
             <div class="resultado-box protegido">
-                <h2 style="margin-top:0;">ATAQUE BLOQUEADO / INVIÁVEL! (Usuário: {{ resultado_ataque.username }})</h2>
+                <h2 style="margin-top:0;"> ATAQUE BLOQUEADO / INVIÁVEL COM ARGON2! (Usuário: {{ resultado_ataque.username }})</h2>
                 <p style="font-size: 16px; margin: 8px 0;">
-                    <strong>Resultado:</strong> Senha protegida por <strong>Argon2</strong>!
+                    🔒 <strong>Resultado:</strong> Senha protegida por <strong>Argon2</strong>!
                 </p>
                 <p style="margin: 6px 0;"><strong>Lentidão medida ao vivo:</strong> {{ resultado_ataque.tempo }}</p>
                 <p style="margin: 6px 0 0 0;"><strong>Por que protegeu:</strong> {{ resultado_ataque.explicacao }}</p>
@@ -162,7 +173,7 @@
                     <td><div class="hash">{{ u.password_hash }}</div></td>
                     <td>
                         <form action="/atacar/{{ u.id }}" method="POST" style="margin:0;">
-                            <button type="submit" class="btn-atacar"> Quebrar Senha</button>
+                            <button type="submit" class="btn-atacar">Quebrar Senha</button>
                         </form>
                     </td>
                 </tr>
