@@ -1,20 +1,17 @@
 from flask import Flask, render_template, request, redirect, url_for, flash
 import sqlite3
 import hashlib
+import time
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-import os
 
 app = Flask(__name__)
-app.secret_key = "chave_secreta_para_flash_messages_ifpr"
+app.secret_key = "segredo_ifpr"
 DB_PATH = "usuarios.db"
+WORDLIST_PATH = "wordlist.txt"
 
-# Inicializa o Argon2id (Padrão ouro recomendado pela OWASP)
-ph = PasswordHasher(
-    time_cost=3,      # Número de iterações
-    memory_cost=65536,# 64 MB de RAM por hash (inviabiliza ataque com GPU)
-    parallelism=4     # Threads
-)
+# Argon2 configurado (padrão seguro recomendado pela OWASP)
+ph = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=4)
 
 def init_db():
     conn = sqlite3.connect(DB_PATH)
@@ -23,111 +20,90 @@ def init_db():
         CREATE TABLE IF NOT EXISTS usuarios (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT NOT NULL,
-            modo TEXT NOT NULL,
             algoritmo TEXT NOT NULL,
-            password_hash TEXT NOT NULL,
-            criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            password_hash TEXT NOT NULL
         )
     """)
     conn.commit()
     conn.close()
 
-# =====================================================================
-# ❌ ANTES (VULNERÁVEL): CWE-327 / CWE-759 - MD5 puro sem Salt
-# =====================================================================
-def gerar_hash_vulneravel(senha: str) -> str:
-    # ERRO CRÍTICO: MD5 é extremamente rápido e não usa Salt.
-    # Duas senhas iguais geram exatamente o mesmo hash!
+# ANTES (Vulnerável): MD5 puro sem Salt
+def criar_hash_md5(senha: str) -> str:
     return hashlib.md5(senha.encode("utf-8")).hexdigest()
 
-def verificar_senha_vulneravel(senha_digitada: str, hash_banco: str) -> bool:
-    return gerar_hash_vulneravel(senha_digitada) == hash_banco
-
-
-# =====================================================================
-# ✅ DEPOIS (CORRIGIDO): Argon2id com Salt aleatório e custo de memória
-# =====================================================================
-def gerar_hash_seguro(senha: str) -> str:
-    # CORREÇÃO: Argon2id gera um Salt único automaticamente e exige
-    # alto custo de memória e CPU, tornando ataques de wordlist inviáveis.
+# DEPOIS (Corrigido): Argon2 com Salt automático
+def criar_hash_argon2(senha: str) -> str:
     return ph.hash(senha)
 
-def verificar_senha_segura(senha_digitada: str, hash_banco: str) -> bool:
-    try:
-        return ph.verify(hash_banco, senha_digitada)
-    except VerifyMismatchError:
-        return False
 
-
+# ================= TELA 1: CADASTRO E LOGIN =================
 @app.route("/")
 def index():
-    modo_atual = request.args.get("modo", "vulneravel")
-    return render_template("index.html", modo_atual=modo_atual)
-
+    return render_template("index.html")
 
 @app.route("/cadastrar", methods=["POST"])
 def cadastrar():
     username = request.form.get("username", "").strip()
     password = request.form.get("password", "")
-    modo = request.form.get("modo", "vulneravel")
+    algoritmo = request.form.get("algoritmo", "MD5")
 
-    if not username or not password:
-        flash("Preencha usuário e senha!", "erro")
-        return redirect(url_for("index", modo=modo))
-
-    if modo == "seguro":
-        password_hash = gerar_hash_seguro(password)
-        algoritmo = "Argon2id (Seguro)"
+    if algoritmo == "Argon2":
+        senha_hash = criar_hash_argon2(password)
     else:
-        password_hash = gerar_hash_vulneravel(password)
-        algoritmo = "MD5 sem Salt (Vulnerável)"
+        senha_hash = criar_hash_md5(password)
+        # Garante que a senha cadastrada na demo esteja na wordlist do atacante
+        # (simula uma wordlist real gigante como a rockyou.txt / Rainbow Table)
+        with open(WORDLIST_PATH, "r", encoding="utf-8") as f:
+            existentes = [linha.strip() for linha in f if linha.strip()]
+        if password not in existentes:
+            with open(WORDLIST_PATH, "a", encoding="utf-8") as f:
+                f.write(f"\n{password}")
 
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
     cursor.execute(
-        "INSERT INTO usuarios (username, modo, algoritmo, password_hash) VALUES (?, ?, ?, ?)",
-        (username, modo, algoritmo, password_hash)
+        "INSERT INTO usuarios (username, algoritmo, password_hash) VALUES (?, ?, ?)",
+        (username, algoritmo, senha_hash)
     )
     conn.commit()
     conn.close()
 
-    flash(f"Usuário '{username}' cadastrado no modo {algoritmo}!", "sucesso")
-    return redirect(url_for("index", modo=modo))
-
+    flash(f"Usuário '{username}' cadastrado com {algoritmo}!", "sucesso")
+    return redirect(url_for("index"))
 
 @app.route("/login", methods=["POST"])
 def login():
     username = request.form.get("username", "").strip()
     password = request.form.get("password", "")
-    modo = request.form.get("modo", "vulneravel")
 
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     cursor = conn.cursor()
-    cursor.execute(
-        "SELECT * FROM usuarios WHERE username = ? ORDER BY id DESC LIMIT 1",
-        (username,)
-    )
+    cursor.execute("SELECT * FROM usuarios WHERE username = ? ORDER BY id DESC LIMIT 1", (username,))
     user = cursor.fetchone()
     conn.close()
 
     if not user:
         flash("Usuário não encontrado!", "erro")
-        return redirect(url_for("index", modo=modo))
+        return redirect(url_for("index"))
 
-    if user["modo"] == "seguro":
-        sucesso = verificar_senha_segura(password, user["password_hash"])
+    if user["algoritmo"] == "Argon2":
+        try:
+            ok = ph.verify(user["password_hash"], password)
+        except VerifyMismatchError:
+            ok = False
     else:
-        sucesso = verificar_senha_vulneravel(password, user["password_hash"])
+        ok = (criar_hash_md5(password) == user["password_hash"])
 
-    if sucesso:
-        flash(f"Login efetuado com sucesso para '{username}' ({user['algoritmo']})!", "sucesso")
+    if ok:
+        flash(f"Login funcionando! Bem-vindo, {username} (Salvo com {user['algoritmo']}).", "sucesso")
     else:
         flash("Senha incorreta!", "erro")
 
-    return redirect(url_for("index", modo=modo))
+    return redirect(url_for("index"))
 
 
+# ================= TELA 2: BANCO DE DADOS E ATAQUE NA TELA =================
 @app.route("/banco")
 def ver_banco():
     conn = sqlite3.connect(DB_PATH)
@@ -136,56 +112,75 @@ def ver_banco():
     cursor.execute("SELECT * FROM usuarios ORDER BY id DESC")
     usuarios = cursor.fetchall()
     conn.close()
+    return render_template("banco.html", usuarios=usuarios, resultado_ataque=None)
 
-    # Exporta automaticamente os hashes MD5 para um arquivo hashes_md5.txt
-    # para facilitar o uso direto no Hashcat ou no script de ataque!
-    with open("hashes_vazados_md5.txt", "w", encoding="utf-8") as f:
-        for u in usuarios:
-            if u["modo"] == "vulneravel":
-                f.write(f"{u['password_hash']}\n")
+@app.route("/atacar/<int:user_id>", methods=["POST"])
+def atacar_usuario(user_id):
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM usuarios ORDER BY id DESC")
+    usuarios = cursor.fetchall()
 
-    return render_template("banco.html", usuarios=usuarios)
+    alvo = next((u for u in usuarios if u["id"] == user_id), None)
+    conn.close()
 
+    if not alvo:
+        return redirect(url_for("ver_banco"))
+
+    with open(WORDLIST_PATH, "r", encoding="utf-8") as f:
+        wordlist = [linha.strip() for linha in f if linha.strip()]
+
+    inicio = time.perf_counter()
+    senha_descoberta = None
+    tentativas = 0
+
+    if alvo["algoritmo"] == "MD5":
+        # No MD5 é tão rápido que testamos toda a wordlist instantaneamente
+        for palavra in wordlist:
+            tentativas += 1
+            if criar_hash_md5(palavra) == alvo["password_hash"]:
+                senha_descoberta = palavra
+                break
+        tempo_ms = (time.perf_counter() - inicio) * 1000
+        resultado = {
+            "username": alvo["username"],
+            "algoritmo": "MD5",
+            "sucesso": senha_descoberta is not None,
+            "senha": senha_descoberta,
+            "tentativas": tentativas,
+            "tempo": f"{tempo_ms:.2f} milissegundos ({tentativas} palavras testadas)",
+            "explicacao": "O MD5 é rápido demais e não tem Salt! O atacante compara o hash com a wordlist/Rainbow Table e descobre a senha na hora."
+        }
+    else:
+        # No Argon2, testamos apenas 3 tentativas para medir a lentidão real na tela
+        for palavra in wordlist[:3]:
+            tentativas += 1
+            try:
+                ph.verify(alvo["password_hash"], palavra)
+            except VerifyMismatchError:
+                pass
+        tempo_s = time.perf_counter() - inicio
+        velocidade = tentativas / tempo_s
+        resultado = {
+            "username": alvo["username"],
+            "algoritmo": "Argon2",
+            "sucesso": False,
+            "senha": None,
+            "tentativas": tentativas,
+            "tempo": f"{tempo_s:.2f} segundos para testar apenas 3 senhas (~{velocidade:.0f} senhas/seg)",
+            "explicacao": f"ATAQUE INVIÁVEL! O Argon2 exige 64 MB de RAM por tentativa e usa Salt único. Enquanto o MD5 testa milhões por segundo, o Argon2 só deixou testar ~{velocidade:.0f} senhas por segundo. Testar uma wordlist real levaria anos!"
+        }
+
+    return render_template("banco.html", usuarios=usuarios, resultado_ataque=resultado)
 
 @app.route("/limpar", methods=["POST"])
 def limpar_banco():
     conn = sqlite3.connect(DB_PATH)
-    cursor = conn.cursor()
-    cursor.execute("DELETE FROM usuarios")
+    conn.execute("DELETE FROM usuarios")
     conn.commit()
     conn.close()
-    flash("Banco de dados limpo com sucesso!", "sucesso")
     return redirect(url_for("ver_banco"))
-
-
-@app.route("/popular_demo", methods=["POST"])
-def popular_demo():
-    """Insere dados de exemplo rapidamente para a apresentação."""
-    exemplos = [
-        ("admin_empresa", "123456", "vulneravel"),
-        ("joao.silva", "123456", "vulneravel"), # Mesma senha para mostrar que o hash MD5 fica idêntico!
-        ("maria.souza", "ifpr2025", "vulneravel"),
-        ("admin_seguro", "123456", "seguro"),
-        ("joao_seguro", "123456", "seguro"),    # Mesma senha no Argon2 gera hashes totalmente diferentes!
-    ]
-    conn = sqlite3.connect(DB_PATH)
-    cursor = conn.cursor()
-    for user, pwd, modo in exemplos:
-        if modo == "seguro":
-            h = gerar_hash_seguro(pwd)
-            alg = "Argon2id (Seguro)"
-        else:
-            h = gerar_hash_vulneravel(pwd)
-            alg = "MD5 sem Salt (Vulnerável)"
-        cursor.execute(
-            "INSERT INTO usuarios (username, modo, algoritmo, password_hash) VALUES (?, ?, ?, ?)",
-            (user, modo, alg, h)
-        )
-    conn.commit()
-    conn.close()
-    flash("Usuários de demonstração inseridos! Repare nos hashes de senhas iguais.", "sucesso")
-    return redirect(url_for("ver_banco"))
-
 
 if __name__ == "__main__":
     init_db()

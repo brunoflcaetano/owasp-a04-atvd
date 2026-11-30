@@ -53,11 +53,11 @@ def main():
         else:
             print(f"  [NÃO ACHOU] Usuário: {u['username']:<15} | Hash: {alvo_hash}")
     tempo_md5 = time.perf_counter() - inicio_md5
-    print(f"\n⏱️ Tempo total para atacar os hashes MD5: {tempo_md5 * 1000:.2f} milissegundos!")
+    print(f"\n Tempo total para atacar os hashes MD5: {tempo_md5 * 1000:.2f} milissegundos!")
 
     # 2. Benchmark de velocidade: quantos hashes por segundo cada um faz?
     print("\n" + "-" * 72)
-    print("⚖️ FASE 2: Comparativo de Custo Computacional (Por que Argon2id inviabiliza o ataque?)")
+    print("FASE 2: Comparativo de Custo Computacional (Por que Argon2id inviabiliza o ataque?)")
     print("-" * 72)
 
     # Mede 50.000 hashes MD5
