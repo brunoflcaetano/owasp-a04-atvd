@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OWASP A04:2025 - Cadastro e Login</title>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --card: #1e293b;
+            --text: #f8fafc;
+            --muted: #94a3b8;
+            --danger: #ef4444;
+            --success: #22c55e;
+            --primary: #3b82f6;
+            --border: #334155;
+        }
+        * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+        body {
+            margin: 0; padding: 24px;
+            background-color: var(--bg); color: var(--text);
+            display: flex; flex-direction: column; align-items: center;
+        }
+        .header {
+            max-width: 900px; width: 100%;
+            display: flex; justify-content: space-between; align-items: center;
+            border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 24px;
+        }
+        .header h1 { margin: 0; font-size: 1.5rem; }
+        .header span { color: var(--muted); font-size: 0.9rem; }
+        .nav-btn {
+            background: var(--primary); color: white; text-decoration: none;
+            padding: 10px 18px; border-radius: 8px; font-weight: 600;
+        }
+        .mode-selector {
+            max-width: 900px; width: 100%;
+            background: var(--card); border: 1px solid var(--border);
+            border-radius: 12px; padding: 16px; margin-bottom: 24px;
+            display: flex; justify-content: space-between; align-items: center;
+        }
+        .mode-toggle { display: flex; gap: 12px; }
+        .mode-btn {
+            padding: 10px 16px; border-radius: 8px; text-decoration: none;
+            font-weight: 600; border: 2px solid transparent; color: var(--text);
+            background: #0f172a;
+        }
+        .mode-btn.active-vuln {
+            border-color: var(--danger); background: rgba(239, 68, 68, 0.15); color: #fca5a5;
+        }
+        .mode-btn.active-sec {
+            border-color: var(--success); background: rgba(34, 197, 94, 0.15); color: #86efac;
+        }
+        .grid {
+            max-width: 900px; width: 100%;
+            display: grid; grid-template-columns: 1fr 1fr; gap: 24px;
+        }
+        .card {
+            background: var(--card); border: 1px solid var(--border);
+            border-radius: 12px; padding: 24px;
+        }
+        .card h2 { margin-top: 0; font-size: 1.25rem; }
+        label { display: block; margin-bottom: 6px; font-size: 0.9rem; color: var(--muted); }
+        input[type="text"], input[type="password"] {
+            width: 100%; padding: 10px 12px; margin-bottom: 16px;
+            border-radius: 8px; border: 1px solid var(--border);
+            background: #0f172a; color: var(--text); font-size: 1rem;
+        }
+        button {
+            width: 100%; padding: 12px; border: none; border-radius: 8px;
+            font-weight: 600; font-size: 1rem; cursor: pointer; color: white;
+        }
+        .btn-vuln { background: var(--danger); }
+        .btn-sec { background: var(--success); color: #052e16; }
+        .btn-login { background: var(--primary); }
+        .alert {
+            max-width: 900px; width: 100%; padding: 14px 18px;
+            border-radius: 8px; margin-bottom: 20px; font-weight: 500;
+        }
+        .alert.sucesso { background: rgba(34, 197, 94, 0.2); border: 1px solid var(--success); color: #86efac; }
+        .alert.erro { background: rgba(239, 68, 68, 0.2); border: 1px solid var(--danger); color: #fca5a5; }
+        .code-preview {
+            max-width: 900px; width: 100%; margin-top: 24px;
+            background: #090d16; border: 1px solid var(--border);
+            border-radius: 12px; padding: 16px; font-family: Consolas, monospace; font-size: 0.9rem;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <div>
+            <h1>🔐 Seminário OWASP Top 10:2025 — A04 Cryptographic Failures</h1>
+            <span>Demonstração Prática: Armazenamento de Senhas (MD5 vs Argon2id)</span>
+        </div>
+        <a href="{{ url_for('ver_banco') }}" class="nav-btn">🗄️ Ver Banco de Dados &rarr;</a>
+    </div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+            {% for category, message in messages %}
+                <div class="alert {{ category }}">{{ message }}</div>
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+
+    <div class="mode-selector">
+        <div>
+            <strong>Modo de Armazenamento Atual:</strong>
+            {% if modo_atual == 'vulneravel' %}
+                <span style="color: #fca5a5;">❌ ANTES: MD5 sem Salt (Vulnerável - CWE-327 / CWE-759)</span>
+            {% else %}
+                <span style="color: #86efac;">✅ DEPOIS: Argon2id com Salt (Corrigido - Padrão OWASP)</span>
+            {% endif %}
+        </div>
+        <div class="mode-toggle">
+            <a href="{{ url_for('index', modo='vulneravel') }}"
+               class="mode-btn {% if modo_atual == 'vulneravel' %}active-vuln{% endif %}">
+               ❌ Modo Vulnerável (MD5)
+            </a>
+            <a href="{{ url_for('index', modo='seguro') }}"
+               class="mode-btn {% if modo_atual == 'seguro' %}active-sec{% endif %}">
+               ✅ Modo Corrigido (Argon2id)
+            </a>
+        </div>
+    </div>
+
+    <div class="grid">
+        <!-- Card de Cadastro -->
+        <div class="card">
+            <h2>📝 1. Cadastrar Novo Usuário</h2>
+            <form action="{{ url_for('cadastrar') }}" method="POST">
+                <input type="hidden" name="modo" value="{{ modo_atual }}">
+                <label>Usuário</label>
+                <input type="text" name="username" placeholder="Ex: joao.silva" required>
+                <label>Senha</label>
+                <input type="password" name="password" placeholder="Ex: 123456 ou ifpr2025" required>
+                <button type="submit" class="{% if modo_atual == 'vulneravel' %}btn-vuln{% else %}btn-sec{% endif %}">
+                    {% if modo_atual == 'vulneravel' %}
+                        Cadastrar com MD5 (Inseguro)
+                    {% else %}
+                        Cadastrar com Argon2id (Seguro)
+                    {% endif %}
+                </button>
+            </form>
+        </div>
+
+        <!-- Card de Login -->
+        <div class="card">
+            <h2>🔑 2. Testar Login</h2>
+            <form action="{{ url_for('login') }}" method="POST">
+                <input type="hidden" name="modo" value="{{ modo_atual }}">
+                <label>Usuário</label>
+                <input type="text" name="username" placeholder="Digite o usuário" required>
+                <label>Senha</label>
+                <input type="password" name="password" placeholder="Digite a senha" required>
+                <button type="submit" class="btn-login">Entrar no Sistema</button>
+            </form>
+        </div>
+    </div>
+
+    <div class="code-preview">
+        {% if modo_atual == 'vulneravel' %}
+            <div style="color: #fca5a5; margin-bottom: 8px;">// ❌ Código em execução no backend (Vulnerável):</div>
+            <code>hashlib.md5(senha.encode("utf-8")).hexdigest()</code>
+            <div style="color: #94a3b8; margin-top: 8px; font-size: 0.85rem;">
+                Problema: Algoritmo rápido demais (uma GPU testa bilhões por segundo) e não possui Salt (duas pessoas com a senha "123456" ficam com o exato mesmo hash no banco).
+            </div>
+        {% else %}
+            <div style="color: #86efac; margin-bottom: 8px;">// ✅ Código em execução no backend (Corrigido com Argon2id):</div>
+            <code>ph = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=4)<br>ph.hash(senha)</code>
+            <div style="color: #94a3b8; margin-top: 8px; font-size: 0.85rem;">
+                Correção: Gera um Salt aleatório de 16 bytes para cada senha e exige 64 MB de RAM por tentativa, neutralizando placas de vídeo (GPUs) e ASICs no Hashcat.
+            </div>
+        {% endif %}
+    </div>
+
+</body>
+</html>
